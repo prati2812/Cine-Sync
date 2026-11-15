@@ -1,9 +1,11 @@
 package com.nightwatcher
 
+import android.content.res.Configuration
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import com.nightwatcher.video.CinePipModule
 
 class MainActivity : ReactActivity() {
 
@@ -19,4 +21,17 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  override fun onPictureInPictureModeChanged(
+      isInPictureInPictureMode: Boolean,
+      newConfig: Configuration
+  ) {
+      super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+      CinePipModule.onPictureInPictureModeChanged(isInPictureInPictureMode)
+  }
+
+  override fun onUserLeaveHint() {
+      super.onUserLeaveHint()
+      CinePipModule.onUserLeaveHint(this)
+  }
 }

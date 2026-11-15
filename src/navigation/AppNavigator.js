@@ -29,6 +29,7 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { navigationRef } from './navigationRef';
 import GlobalIncomingCallNotifier from '../components/GlobalIncomingCallNotifier';
 import CineAlertModal from '../components/CineAlertModal';
+import InAppPipPlayer from '../components/video/InAppPipPlayer';
 
 const Stack = createNativeStackNavigator();
 
@@ -164,6 +165,7 @@ const AppNavigator = () => {
           </Stack.Navigator>
         </NavigationContainer>
         {user && <GlobalIncomingCallNotifier currentUser={user} />}
+        {user && <InAppPipPlayer />}
         <CineAlertModal />
       </BottomSheetModalProvider>
     </GestureHandlerRootView>

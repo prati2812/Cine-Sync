@@ -29,6 +29,9 @@ import { createSyncSession, saveLocalProgress, getLocalProgress } from '../../..
 import { showCineAlert } from '../../../components/CineAlert';
 import { toggleWatchlist, isItemInWatchlist, subscribeWatchlist } from '../../../services/video/WatchlistService';
 import colors from '../../../theme/Colors';
+import { useDispatch, useSelector } from 'react-redux';
+import { openInAppPip, closeInAppPip } from '../../../store/slices/pip/pipSlice';
+import { usePictureInPicture } from '../../../services/video/PipService';
 import {
   getRoomParticipantEmails,
   getRoomParticipantCount,
@@ -99,15 +102,32 @@ const StreamingScreen = ({ route, navigation }) => {
     roomName: initialRoomName,
     roomId: initialRoomId,
     isLocalSolo: initialIsLocalSolo,
+    isSolo: initialIsSolo,
+    isCreator: paramIsCreator,
     thumbnail: initialThumbnail,
     channelName: initialChannelName,
     durationText: initialDurationText,
     views: initialViews,
+    initialPosition: paramInitialPosition,
+    playing: paramPlaying,
   } = route.params || {};
 
+  const dispatch = useDispatch();
+  const isInAppPip = useSelector(state => state.pip?.isInAppPip);
+
+  useEffect(() => {
+    if (isInAppPip) {
+      dispatch(closeInAppPip());
+    }
+  }, [isInAppPip, dispatch]);
+
   const [currentRoomId, setCurrentRoomId] = useState(initialRoomId || null);
-  const roomId = currentRoomId;
-  const isLocalSolo = Boolean(initialIsLocalSolo || !initialRoomId);
+  const isLocalSolo = Boolean(
+    initialIsLocalSolo ||
+    initialIsSolo ||
+    !initialRoomId ||
+    (typeof initialRoomId === 'string' && initialRoomId.startsWith('solo_'))
+  );
 
   // Active solo stream state (allows seamlessly playing recommended videos)
   const [activeStreamUrl, setActiveStreamUrl] = useState(initialStreamUrl || '');
@@ -186,14 +206,14 @@ const StreamingScreen = ({ route, navigation }) => {
   const VIDEO_HEIGHT = width * (9 / 16);
 
   // Video State
-  const [playing, setPlaying] = useState(true);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [playing, setPlaying] = useState(paramPlaying !== undefined ? paramPlaying : true);
+  const [currentTime, setCurrentTime] = useState(paramInitialPosition || 0);
   const [duration, setDuration] = useState(0);
   const [isVideoEnded, setIsVideoEnded] = useState(false);
   const [scrubberWidth, setScrubberWidth] = useState(0);
-  const [initialPosition, setInitialPosition] = useState(0);
+  const [initialPosition, setInitialPosition] = useState(paramInitialPosition || 0);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
-  const currentTimeRef = useRef(0);
+  const currentTimeRef = useRef(paramInitialPosition || 0);
   const durationRef = useRef(0);
   const pendingResumeRef = useRef(null);
   const isSeekingRef = useRef(false);
@@ -201,8 +221,13 @@ const StreamingScreen = ({ route, navigation }) => {
   const [showControls, setShowControls] = useState(false);
   const controlsTimeoutRef = useRef(null);
   const playerRef = useRef(null);
-  const [isCreator, setIsCreator] = useState(false);
+  const [isCreator, setIsCreator] = useState(Boolean(paramIsCreator || isLocalSolo));
   const [roomData, setRoomData] = useState(null);
+
+  const { isSupported: isPipSupported, isInPipMode, enterPip } = usePictureInPicture({
+    autoEnter: (playing || isInPipMode) && !isInitialLoading && !isVideoEnded,
+    aspectRatio: [16, 9],
+  });
 
   // Adaptive Switcher: 'chat' vs 'notes' (Multi-user party only)
   const [activeMode, setActiveMode] = useState('chat');
@@ -286,14 +311,27 @@ const StreamingScreen = ({ route, navigation }) => {
 
   // Detected if room is for self (no friends invited) or direct solo stream
   const isSoloRoom = useMemo(() => {
-    if (isLocalSolo || !currentRoomId) return true;
-    if (roomData?.isSolo !== undefined) return Boolean(roomData.isSolo);
+    if (isLocalSolo) return true;
+    if (!currentRoomId) return true;
+    if (typeof currentRoomId === 'string' && currentRoomId.startsWith('solo_')) return true;
     if (route.params?.isSolo !== undefined) return Boolean(route.params.isSolo);
+    if (roomData?.isSolo !== undefined) return Boolean(roomData.isSolo);
     if (roomData) {
       return getRoomParticipantCount(roomData) === 0;
     }
     return false;
   }, [isLocalSolo, currentRoomId, roomData, route.params]);
+
+  const roomTitle = soloSelectedTitle || roomData?.name || initialRoomName || 'Screening Room';
+
+  const persistProgress = useCallback((pos, dur) => {
+    saveLocalProgress(streamUrl || currentRoomId, pos, dur, currentRoomId, {
+      title: roomTitle,
+      thumbnail: activeThumbnail,
+      isSolo: isSoloRoom,
+      streamUrl,
+    });
+  }, [streamUrl, currentRoomId, roomTitle, activeThumbnail, isSoloRoom]);
 
   // Auto-hide controls overlay after 3.5s (hidden while initial loading)
   const resetControlsTimeout = useCallback(() => {
@@ -322,7 +360,7 @@ const StreamingScreen = ({ route, navigation }) => {
 
   // Fetch Room & Participants from RTDB (Only for multi-user networked rooms)
   useEffect(() => {
-    if (isLocalSolo || !currentRoomId) {
+    if (isSoloRoom || isLocalSolo || !currentRoomId || (typeof currentRoomId === 'string' && currentRoomId.startsWith('solo_'))) {
       setIsCreator(true);
       if (!hasAutoSetDefaultModeRef.current) {
         hasAutoSetDefaultModeRef.current = true;
@@ -396,7 +434,7 @@ const StreamingScreen = ({ route, navigation }) => {
 
     roomRef.on('value', onRoomHandler);
     return () => roomRef.off('value', onRoomHandler);
-  }, [currentRoomId, isLocalSolo]);
+  }, [currentRoomId, isLocalSolo, isSoloRoom]);
 
   useEffect(() => {
     if (participantProfiles.length === 0) return;
@@ -641,9 +679,9 @@ const StreamingScreen = ({ route, navigation }) => {
     if (isCreator && syncSessionRef.current && !isLocalSolo) {
       syncSessionRef.current.pushSeek(seconds, playing, dur);
     } else {
-      saveLocalProgress(streamUrl || currentRoomId, seconds, dur, currentRoomId);
+      persistProgress(seconds, dur);
     }
-  }, [duration, isCreator, isLocalSolo, playing, streamUrl, currentRoomId]);
+  }, [duration, isCreator, isLocalSolo, playing, persistProgress]);
 
   // ──────────────────────────────────────────────────────────────
   // Chat & Reactions Logic (Only for multi-user watch parties)
@@ -740,7 +778,7 @@ const StreamingScreen = ({ route, navigation }) => {
         syncSessionRef.current.pushPause(cur, dur);
       }
     } else {
-      saveLocalProgress(streamUrl || currentRoomId, cur, dur, currentRoomId);
+      persistProgress(cur, dur);
     }
   };
 
@@ -763,7 +801,7 @@ const StreamingScreen = ({ route, navigation }) => {
       if (isCreator && syncSessionRef.current && !isLocalSolo) {
         syncSessionRef.current.pushSeek(target, playing, dur);
       } else {
-        saveLocalProgress(streamUrl || currentRoomId, target, dur, currentRoomId);
+        persistProgress(target, dur);
       }
     } catch (e) {}
   };
@@ -787,7 +825,7 @@ const StreamingScreen = ({ route, navigation }) => {
       if (isCreator && syncSessionRef.current && !isLocalSolo) {
         syncSessionRef.current.pushSeek(target, playing, dur);
       } else {
-        saveLocalProgress(streamUrl || currentRoomId, target, dur, currentRoomId);
+        persistProgress(target, dur);
       }
     } catch (e) {}
   };
@@ -812,10 +850,10 @@ const StreamingScreen = ({ route, navigation }) => {
       if (isCreator && syncSessionRef.current && !isLocalSolo) {
         syncSessionRef.current.pushSeek(bounded, playing, dur);
       } else {
-        saveLocalProgress(streamUrl || currentRoomId, bounded, dur, currentRoomId);
+        persistProgress(bounded, dur);
       }
     },
-    [duration, isCreator, isLocalSolo, playing, streamUrl, currentRoomId, resetControlsTimeout]
+    [duration, isCreator, isLocalSolo, playing, persistProgress, resetControlsTimeout]
   );
 
   const handleScrubberTouch = useCallback(
@@ -842,20 +880,42 @@ const StreamingScreen = ({ route, navigation }) => {
       syncSessionRef.current.pushSeek(0, true, dur);
       syncSessionRef.current.pushPlay(0, dur);
     } else {
-      saveLocalProgress(streamUrl || currentRoomId, 0, dur, currentRoomId);
+      persistProgress(0, dur);
     }
     resetControlsTimeout();
-  }, [duration, isCreator, isLocalSolo, streamUrl, currentRoomId, resetControlsTimeout]);
+  }, [duration, isCreator, isLocalSolo, persistProgress, resetControlsTimeout]);
 
   const savePlaybackOnExit = useCallback(async () => {
     const cur = currentTimeRef.current;
     const dur = durationRef.current;
     if (typeof cur === 'number' && cur >= 1) {
-      await saveLocalProgress(streamUrl || currentRoomId, cur, dur, currentRoomId);
+      await persistProgress(cur, dur);
     }
-  }, [streamUrl, currentRoomId]);
+  }, [persistProgress]);
+
+  const handleDockInAppPip = useCallback(() => {
+    dispatch(
+      openInAppPip({
+        streamUrl,
+        roomName: roomTitle,
+        roomId: currentRoomId,
+        isLocalSolo: isSoloRoom,
+        isSolo: isSoloRoom,
+        isCreator: true,
+        currentTime: currentTimeRef.current || currentTime,
+        duration: durationRef.current || duration,
+        playing: true,
+        thumbnail: activeThumbnail,
+      })
+    );
+    navigation.goBack();
+  }, [dispatch, streamUrl, roomTitle, currentRoomId, isSoloRoom, currentTime, duration, activeThumbnail, navigation]);
 
   const handleGoBack = useCallback(async () => {
+    if (playing && streamUrl && !isVideoEnded) {
+      handleDockInAppPip();
+      return;
+    }
     await savePlaybackOnExit();
     if (isCreator && currentRoomId && !isLocalSolo) {
       try {
@@ -867,7 +927,7 @@ const StreamingScreen = ({ route, navigation }) => {
       }
     }
     navigation.goBack();
-  }, [savePlaybackOnExit, isCreator, currentRoomId, isLocalSolo, navigation]);
+  }, [playing, streamUrl, isVideoEnded, handleDockInAppPip, savePlaybackOnExit, isCreator, currentRoomId, isLocalSolo, navigation]);
 
   // Guaranteed save on Android hardware back button
   useEffect(() => {
@@ -886,7 +946,6 @@ const StreamingScreen = ({ route, navigation }) => {
     };
   }, [savePlaybackOnExit]);
 
-  const roomTitle = soloSelectedTitle || roomData?.name || initialRoomName || 'Screening Room';
   const displayChannelName = activeChannelName || (roomData?.creator?.userName ? `${roomData.creator.userName}` : 'Cinema Studio');
   const displayViews = activeViews || 'Cinema Stream';
   const shortRoomId = (currentRoomId ? currentRoomId.replace('room_', '').replace('solo_', '') : 'SOLO').slice(-4);
@@ -972,7 +1031,12 @@ const StreamingScreen = ({ route, navigation }) => {
     setIsInitialLoading(true);
     setPlaying(true);
     setRecommendedContinuationToken(null);
-    saveLocalProgress(item.mediaUrl, 0, 0, currentRoomId);
+    saveLocalProgress(item.mediaUrl, 0, 0, currentRoomId, {
+      title: item.title,
+      thumbnail: item.thumbnail,
+      isSolo: true,
+      streamUrl: item.mediaUrl,
+    });
   }, [currentRoomId]);
 
   const isCurrentInWatchlist = useMemo(() => {
@@ -1321,16 +1385,16 @@ const StreamingScreen = ({ route, navigation }) => {
   }, [isLoadingRecommendations]);
 
   return (
-    <View style={[styles.container, isLandscape && styles.containerLandscape]}>
+    <View style={[styles.container, isLandscape && styles.containerLandscape, isInPipMode && styles.containerPip]}>
       <StatusBar
-        hidden={isLandscape}
+        hidden={isLandscape || isInPipMode}
         barStyle="light-content"
         translucent
         backgroundColor={colors.BACKGROUND_COLOR}
       />
 
       {/* Ambient Top Glow Overlay - identical to Login & SignUp pattern */}
-      {!isLandscape && (
+      {!isLandscape && !isInPipMode && (
         <View style={styles.ambientTopGlow} pointerEvents="none">
           <LinearGradient
             colors={['rgba(124, 58, 237, 0.18)', 'rgba(0, 122, 255, 0.08)', 'transparent']}
@@ -1340,7 +1404,7 @@ const StreamingScreen = ({ route, navigation }) => {
       )}
 
       {/* ── TOP HEADER BAR (Stitch AI Architecture) ── */}
-      {!isLandscape && (
+      {!isLandscape && !isInPipMode && (
         <View style={[styles.topHeader, { paddingTop: safeTopPadding }]}>
           {/* Back Button Squircle */}
           <TouchableOpacity
@@ -1350,6 +1414,16 @@ const StreamingScreen = ({ route, navigation }) => {
             accessibilityLabel="Go Back"
           >
             <MaterialIcons name="arrow-back-ios-new" size={16} color={colors.TITLE_COLOR} />
+          </TouchableOpacity>
+
+          {/* In-App Mini Player Button */}
+          <TouchableOpacity
+            onPress={handleDockInAppPip}
+            style={styles.headerPipBtn}
+            activeOpacity={0.75}
+            accessibilityLabel="Mini Player"
+          >
+            <MaterialIcons name="branding-watermark" size={17} color={colors.CYAN_ACCENT} />
           </TouchableOpacity>
 
           {/* Center Title & Room Meta */}
@@ -1364,15 +1438,25 @@ const StreamingScreen = ({ route, navigation }) => {
             </Text>
           </View>
 
-          {/* Right Live Status Squircle Badge (Only for Live Watch Party) or Balanced Spacer */}
-          {!isSoloRoom ? (
-            <View style={styles.liveStreamBadge}>
-              <Animated.View style={[styles.liveDotSolid, { opacity: livePulseAnim }]} />
-              <Text style={styles.liveStreamText}>LIVE</Text>
-            </View>
-          ) : (
-            <View style={styles.headerRightSpacer} />
-          )}
+          {/* Right Action Buttons */}
+          <View style={styles.headerRightActions}>
+            {isPipSupported && (
+              <TouchableOpacity
+                onPress={enterPip}
+                style={styles.headerSystemPipBtn}
+                activeOpacity={0.75}
+                accessibilityLabel="Picture-in-Picture"
+              >
+                <MaterialIcons name="picture-in-picture-alt" size={17} color={colors.FILM_GOLD} />
+              </TouchableOpacity>
+            )}
+            {!isSoloRoom ? (
+              <View style={styles.liveStreamBadge}>
+                <Animated.View style={[styles.liveDotSolid, { opacity: livePulseAnim }]} />
+                <Text style={styles.liveStreamText}>LIVE</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       )}
 
@@ -1381,7 +1465,8 @@ const StreamingScreen = ({ route, navigation }) => {
         style={[
           styles.videoSection,
           isLandscape && styles.videoSectionLandscape,
-          { height: isLandscape ? height : VIDEO_HEIGHT },
+          isInPipMode && styles.videoSectionPip,
+          { height: isLandscape ? height : (isInPipMode ? '100%' : VIDEO_HEIGHT) },
         ]}
       >
         {/* Universal Video Engine (Zero Controls, Plays YouTube & Custom Streams) */}
@@ -1417,17 +1502,21 @@ const StreamingScreen = ({ route, navigation }) => {
               if (isSeekingRef.current && !playerPlaying && playing) {
                 return;
               }
+              // Prevent PiP window resize or background transition from forcing state to paused
+              if (isInPipMode && !playerPlaying && playing) {
+                return;
+              }
               setPlaying(playerPlaying);
               const cur = currentTimeRef.current;
               const dur = durationRef.current;
-              if (isCreator && syncSessionRef.current) {
+              if (isCreator && syncSessionRef.current && !isLocalSolo) {
                 if (playerPlaying) {
                   syncSessionRef.current.pushPlay(cur, dur);
                 } else {
                   syncSessionRef.current.pushPause(cur, dur);
                 }
               } else {
-                saveLocalProgress(streamUrl || roomId, cur, dur, roomId);
+                persistProgress(cur, dur);
               }
             }
           }}
@@ -1444,22 +1533,24 @@ const StreamingScreen = ({ route, navigation }) => {
         />
 
         {/* Tap backdrop to toggle Cine-Sync controls */}
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          disabled={isInitialLoading}
-          onPress={() => {
-            if (showControls) {
-              setShowControls(false);
-              if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
-            } else {
-              resetControlsTimeout();
-            }
-          }}
-        />
+        {!isInPipMode && (
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            disabled={isInitialLoading}
+            onPress={() => {
+              if (showControls) {
+                setShowControls(false);
+                if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+              } else {
+                resetControlsTimeout();
+              }
+            }}
+          />
+        )}
 
         {/* Video Overlays: Host Paused */}
-        {creatorLeft && (
+        {!isInPipMode && creatorLeft && (
           <View style={styles.creatorLeftOverlay}>
             <MaterialIcons name="pause" size={46} color={colors.TITLE_COLOR} />
             <Text style={styles.creatorLeftTitle}>Host Paused Stream</Text>
@@ -1467,8 +1558,8 @@ const StreamingScreen = ({ route, navigation }) => {
           </View>
         )}
 
-        {/* Player Controls Overlay (Strictly hidden when video is loading) */}
-        {!isInitialLoading && showControls && (
+        {/* Player Controls Overlay (Strictly hidden when video is loading or in PiP) */}
+        {!isInPipMode && !isInitialLoading && showControls && (
           <View style={styles.controlsOverlay} pointerEvents="box-none">
             {/* Top Bar inside Overlay */}
             <View style={styles.overlayTopBar}>
@@ -1495,18 +1586,43 @@ const StreamingScreen = ({ route, navigation }) => {
                 <View style={styles.overlayTopBarSpacer} />
               )}
 
-              <TouchableOpacity
-                style={styles.theaterExpandBtn}
-                onPress={toggleFullscreen}
-                activeOpacity={0.8}
-                accessibilityLabel="Theater Mode"
-              >
-                <MaterialIcons
-                  name={isLandscape ? 'fullscreen-exit' : 'fullscreen'}
-                  size={18}
-                  color="#FFF"
-                />
-              </TouchableOpacity>
+              <View style={styles.overlayRightControls}>
+                {/* System OS PiP Button */}
+                {isPipSupported && (
+                  <TouchableOpacity
+                    style={styles.pipActionBtn}
+                    onPress={enterPip}
+                    activeOpacity={0.8}
+                    accessibilityLabel="System Picture in Picture"
+                  >
+                    <MaterialIcons name="picture-in-picture-alt" size={17} color="#FFF" />
+                  </TouchableOpacity>
+                )}
+
+                {/* In-App Floating Mini-Player Button */}
+                <TouchableOpacity
+                  style={styles.pipActionBtn}
+                  onPress={handleDockInAppPip}
+                  activeOpacity={0.8}
+                  accessibilityLabel="In-App Mini Player"
+                >
+                  <MaterialIcons name="branding-watermark" size={17} color={colors.CYAN_ACCENT} />
+                </TouchableOpacity>
+
+                {/* Theater Mode Button */}
+                <TouchableOpacity
+                  style={styles.theaterExpandBtn}
+                  onPress={toggleFullscreen}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Theater Mode"
+                >
+                  <MaterialIcons
+                    name={isLandscape ? 'fullscreen-exit' : 'fullscreen'}
+                    size={18}
+                    color="#FFF"
+                  />
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Center Controls (Host & Solo Only; Viewer controls hidden) */}
@@ -1627,13 +1743,13 @@ const StreamingScreen = ({ route, navigation }) => {
         )}
 
         {/* Floating Emojis (Only for multi-user watch parties) */}
-        {!isSoloRoom && floatingEmojis.map(item => (
+        {!isInPipMode && !isSoloRoom && floatingEmojis.map(item => (
           <FloatingEmoji key={item.id} emoji={item.emoji} />
         ))}
       </View>
 
       {/* ── STATE SWITCHER DOCK (Interactive Mode Toggle: ONLY for Multi-user Watch Party) ── */}
-      {!isLandscape && !isSoloRoom && (
+      {!isLandscape && !isInPipMode && !isSoloRoom && (
         <View style={styles.stateSwitcherDock}>
           <View style={styles.stateSwitcherContainer}>
             <TouchableOpacity
@@ -1695,7 +1811,7 @@ const StreamingScreen = ({ route, navigation }) => {
       )}
 
       {/* ── DYNAMIC ADAPTIVE VIEW CONTAINER ── */}
-      {!isLandscape && (
+      {!isLandscape && !isInPipMode && (
         <View style={styles.adaptiveContentWrap}>
           {isSoloRoom ? (
             /* ============================================================== */
@@ -2013,7 +2129,7 @@ const StreamingScreen = ({ route, navigation }) => {
 
       {/* ── ON-DEMAND NOTES & STORYBOARD BOTTOM SHEET MODAL (SOLO COMPANION) ── */}
       <Modal
-        visible={isNotesSheetVisible}
+        visible={!isInPipMode && isNotesSheetVisible}
         animationType="slide"
         transparent
         statusBarTranslucent
@@ -2224,6 +2340,55 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.BORDER_SUBTLE,
   },
+  headerPipBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.SURFACE_ELEVATED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(6, 182, 212, 0.3)',
+    marginLeft: 8,
+  },
+  headerSystemPipBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.SURFACE_ELEVATED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 0, 0.35)',
+    marginRight: 8,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  systemPipContainer: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  containerPip: {
+    backgroundColor: '#000000',
+    flex: 1,
+    padding: 0,
+    margin: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  videoSectionPip: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#000000',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 999,
+  },
   headerTitleText: {
     color: colors.TITLE_COLOR,
     fontSize: 14,
@@ -2313,6 +2478,21 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  overlayRightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pipActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15, 15, 26, 0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   theaterExpandBtn: {
     width: 34,

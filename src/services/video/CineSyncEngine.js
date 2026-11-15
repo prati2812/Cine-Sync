@@ -95,16 +95,23 @@ export const saveLocalProgress = async (mediaKey, currentTime, duration, extraKe
       if (prev) existingMeta = JSON.parse(prev);
     } catch (e) {}
 
+    const isSoloDetermined = metadata.isSolo !== undefined
+      ? Boolean(metadata.isSolo)
+      : (existingMeta.isSolo !== undefined
+          ? Boolean(existingMeta.isSolo)
+          : (typeof extraKey === 'string' ? extraKey.startsWith('solo_') : !extraKey));
+
     const data = {
       position: Math.floor(currentTime),
       duration: Math.floor(duration || 0),
       mediaKey: primaryKey,
+      streamUrl: metadata.streamUrl || existingMeta.streamUrl || (primaryKey && primaryKey.startsWith('http') ? primaryKey : null),
       roomId: extraKey || existingMeta.roomId || null,
       updatedAt: Date.now(),
       title: metadata.title || existingMeta.title || null,
       thumbnail: metadata.thumbnail || existingMeta.thumbnail || null,
       channelName: metadata.channelName || existingMeta.channelName || null,
-      isSolo: metadata.isSolo !== undefined ? metadata.isSolo : (existingMeta.isSolo !== undefined ? existingMeta.isSolo : !extraKey),
+      isSolo: isSoloDetermined,
     };
     const jsonStr = JSON.stringify(data);
 

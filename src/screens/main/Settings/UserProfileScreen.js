@@ -311,20 +311,28 @@ const UserProfileScreen = ({ navigation }) => {
   const handleResumePlayback = () => {
     if (recentContinueItem) {
       const streamUrl =
-        recentContinueItem.mediaKey && recentContinueItem.mediaKey.startsWith('http')
+        recentContinueItem.streamUrl ||
+        (recentContinueItem.mediaKey && recentContinueItem.mediaKey.startsWith('http')
           ? recentContinueItem.mediaKey
-          : null;
+          : null);
+      const isSolo =
+        recentContinueItem.isSolo !== false ||
+        (typeof recentContinueItem.roomId === 'string' && recentContinueItem.roomId.startsWith('solo_')) ||
+        !recentContinueItem.roomId;
       const roomId =
         recentContinueItem.roomId ||
-        (recentContinueItem.isSolo ? `solo_${Date.now()}` : recentContinueItem.mediaKey);
+        (isSolo ? `solo_${Date.now()}` : recentContinueItem.mediaKey);
 
       navigation.navigate('Streaming', {
         roomId,
         streamUrl,
-        isSolo: recentContinueItem.isSolo === true,
-        roomName: recentContinueItem.title || 'Resumed Screening',
+        isSolo,
+        isLocalSolo: isSolo,
+        isCreator: isSolo,
+        roomName: recentContinueItem.title || 'Personal Cinema',
         initialPosition: recentContinueItem.position || 0,
         initialThumbnail: recentContinueItem.thumbnail || null,
+        thumbnail: recentContinueItem.thumbnail || null,
         duration: recentContinueItem.duration || 0,
       });
     } else {

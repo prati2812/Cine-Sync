@@ -560,16 +560,20 @@ const LibraryScreen = () => {
 
   // Resume In-Progress Playback
   const handleResumePlayback = item => {
-    const streamUrl = item.mediaKey && item.mediaKey.startsWith('http') ? item.mediaKey : null;
-    const roomId = item.roomId || (item.isSolo ? `solo_${Date.now()}` : item.mediaKey);
+    const streamUrl = item.streamUrl || (item.mediaKey && item.mediaKey.startsWith('http') ? item.mediaKey : null);
+    const isSolo = item.isSolo !== false || (typeof item.roomId === 'string' && item.roomId.startsWith('solo_')) || !item.roomId;
+    const roomId = item.roomId || (isSolo ? `solo_${Date.now()}` : item.mediaKey);
 
     navigation.navigate('Streaming', {
       roomId,
       streamUrl,
-      isSolo: item.isSolo === true,
-      roomName: item.title || 'Resumed Screening',
+      isSolo,
+      isLocalSolo: isSolo,
+      isCreator: isSolo,
+      roomName: item.title || 'Personal Cinema',
       initialPosition: item.position || 0,
       initialThumbnail: item.thumbnail || null,
+      thumbnail: item.thumbnail || null,
       duration: item.duration || 0,
     });
   };

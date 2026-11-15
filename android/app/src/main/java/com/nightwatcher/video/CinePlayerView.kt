@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -60,12 +61,22 @@ class CinePlayerView(context: Context) : FrameLayout(context), Player.Listener {
     private fun initializePlayer() {
         if (exoPlayer != null) return
 
-        val player = ExoPlayer.Builder(context).build().apply {
-            addListener(this@CinePlayerView)
-            playWhenReady = isPlayingRequested
-        }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        val player = ExoPlayer.Builder(context)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build().apply {
+                addListener(this@CinePlayerView)
+                playWhenReady = isPlayingRequested
+            }
         exoPlayer = player
         playerView.player = player
+        playerView.keepScreenOn = true
         mainHandler.post(progressRunnable)
     }
 
@@ -294,6 +305,11 @@ class CinePlayerView(context: Context) : FrameLayout(context), Player.Listener {
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        val activity = (context as? ReactContext)?.currentActivity
+        if (activity != null && activity.isInPictureInPictureMode) {
+            Log.d("CinePlayerView", "In PiP mode: retaining ExoPlayer instance across window detach")
+            return
+        }
         releasePlayer()
     }
 
