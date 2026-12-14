@@ -35,3 +35,62 @@ Whenever generating, modifying, or refactoring code for this React Native codeba
 ## HEADER 3. Consistent Header Pattern
 - **MANDATORY**: Whenever a screen requires a top header bar, follow the established header design pattern used in `HomeScreen` / `src/components/Header.js`.
 - Include safe-area top padding, brand/title typography, left back or brand icon button, and right status or action shortcuts.
+
+---
+
+## ⏹️ 4. Squircle Shapes & Ambient Glow (No Circular Backgrounds)
+- **MANDATORY**: Never use circular background orbs, circular avatar containers, or circular button backgrounds (`borderRadius: width / 2`).
+- Use modern squircle radiuses (`borderRadius: 8` to `16`) for cards, buttons, badges, and avatars.
+- Follow the established Login/Sign-up ambient top glow linear gradient pattern (`rgba(124, 58, 237, 0.18)` / `rgba(0, 122, 255, 0.08)`) over `colors.BACKGROUND_COLOR` (`#080810`).
+
+---
+
+## ⚡ 5. Production-Ready, Scalable & Zero-Lag Standards
+- **ZERO UI LAG (60/120 FPS)**:
+  - Keep screens fast, fluid, and responsive without jank or frame drops.
+  - Animate with `useNativeDriver: true` whenever using Animated.
+  - Avoid unnecessary re-renders in large lists; use `React.memo`, `useCallback`, and `useMemo` for derived states or callbacks passed to children.
+  - Debounce search inputs, network fetches, and rapid realtime triggers.
+- **SCALABLE PRODUCTION ARCHITECTURE**:
+  - Code must be clean, modular, and maintainable. Large modals or complex sub-features should be cleanly separated into dedicated components.
+  - Always implement robust error boundaries/try-catch blocks, input validation, loading skeletons, and graceful fallback states.
+  - Direct database operations must be secured, indexed, and fail-safe with appropriate timeouts.
+
+---
+
+## 🎭 6. Vector Icons Exclusively (NO EMOJIS in UI)
+- **MANDATORY**: Always use professional vector icon sets (`MaterialIcons`, `Ionicons`, etc.) for buttons, chips, genre badges, cards, indicators, and actions.
+- **NO RAW UNICODE EMOJIS**: Do not use raw emojis (e.g., 🍿, ⚡, 🎵, ⚽, 🎮, 🎲, 🚀) as icons or decorations in UI elements. Use crisp, scalable vector icons with appropriate theme color tokens.
+
+---
+
+## 🧪 7. Testing Protocols: Manual User Testing Scenarios
+- **MANDATORY**: The user will always test the app manually on their physical device or active emulator.
+- **STRUCTURED TEST SCENARIOS REQUIRED**: Whenever completing any feature, fix, or workflow, always provide clear, step-by-step manual testing scenarios detailing:
+  1. Preconditions & Setup (e.g., Solo Room vs Multi-user Party).
+  2. Action Steps (e.g., Play, Seek, Exit Room, Re-enter).
+  3. Exact Expected Results & Visual Indicators (e.g., Badge colors, time counters, loader transitions).
+  4. Edge Cases to verify.
+
+---
+
+## 📑 8. Always Use Bottom Sheets (NEVER Centered Modals)
+- **MANDATORY**: Never use centered popup dialog modals (`justifyContent: 'center'`). Always use slide-up Bottom Sheets anchored at the bottom with:
+  - Slide-up translation animation from the bottom (`useNativeDriver: true`).
+  - Atmospheric dark frosted backdrop (dismissible on tap with smooth exit animation).
+  - Draggable handle bar / drag indicator pill (`width: 38`, `height: 4`, `borderRadius: 2`, `backgroundColor: 'rgba(255, 255, 255, 0.25)'`).
+  - Ambient top gradient sheen (`colors.PURPLE_ACCENT` to `colors.SURFACE_COLOR`).
+  - Safe area bottom padding with `useSafeAreaInsets()` (`paddingBottom: Math.max(insets.bottom, 16) + 16`).
+  - Squircle header icons and rounded top corners (`borderTopLeftRadius: 28`, `borderTopRightRadius: 28`).
+
+---
+
+## 🚫 9. No Status or Category Chips in List Titles (Clean & Uncluttered Row UI)
+- **MANDATORY**: In all current and future screens, NEVER add status chips, badges, or category pills next to contact names or list item titles (e.g., do NOT add `PERSONAL`, `LOCKED`, or type tags inline with titles).
+- Keep list rows, contact cards, and header titles clean, native, and uncluttered.
+- If status is necessary, communicate it gracefully through:
+  - Subtle subtext descriptions (e.g., "Locked chat • Tap to enter passcode").
+  - Avatar mini-badges (squircle overlay).
+  - Subtle ambient card accents or subtle icon indicators, NEVER squeezed inline chips next to the title text.
+
+

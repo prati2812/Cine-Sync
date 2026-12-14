@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { View, ActivityIndicator, AppState } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -19,12 +19,17 @@ import WaitingScreen from '../screens/main/Streaming/WaitingScreen';
 import StreamingScreen from '../screens/main/Streaming/StreamingScreen';
 import SettingsScreen from '../screens/main/Settings/SettingsScreen';
 import ChatScreen from '../screens/main/Chat/ChatScreen';
+import FriendProfileScreen from '../screens/main/Chat/FriendProfileScreen';
 import CreateRoomScreen from '../screens/main/Streaming/CreateRoomScreen';
 import HelpAndSupportScreen from '../screens/main/Settings/HelpAndSupportScreen';
 import SetupPINScreen from '../screens/main/Settings/SetupPINScreen';
 import StreamInfoScreen from '../screens/main/Streaming/StreamInfoScreen';
 import MainTabs from './MainTabs';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import { navigationRef } from './navigationRef';
+import GlobalIncomingCallNotifier from '../components/GlobalIncomingCallNotifier';
+import CineAlertModal from '../components/CineAlertModal';
+import InAppPipPlayer from '../components/video/InAppPipPlayer';
 
 const Stack = createNativeStackNavigator();
 
@@ -36,7 +41,7 @@ const AppNavigator = () => {
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const dispatch = useDispatch();
 
-  const updateUserStatus = async (status) => {
+  const updateUserStatus = useCallback(async (status) => {
     if (!user) return;
 
     await database()
@@ -45,7 +50,7 @@ const AppNavigator = () => {
         state: status,
         last_changed: database.ServerValue.TIMESTAMP,
       });
-  };
+  }, [user]);
 
   useEffect(() => {
     const checkPIN = async () => {
@@ -55,7 +60,7 @@ const AppNavigator = () => {
     checkPIN();
   }, []);
 
-  const handleAuthStateChanged = async authUser => {
+  const handleAuthStateChanged = useCallback(async authUser => {
     setLocalUser(authUser);
     if (initializing) setInitializing(false);
 
@@ -84,11 +89,9 @@ const AppNavigator = () => {
               });
           });
 
-
         const snapshot = await database()
           .ref(`users/${authUser.uid}`)
           .once('value');
-
 
         if (snapshot.exists()) {
           const userData = snapshot.val();
@@ -100,12 +103,12 @@ const AppNavigator = () => {
         console.log('Error checking email verification:', error);
       }
     }
-  };
+  }, [initializing, dispatch]);
 
   useEffect(() => {
     const unsubscribe = auth().onAuthStateChanged(handleAuthStateChanged);
     return unsubscribe;
-  }, []);
+  }, [handleAuthStateChanged]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -113,7 +116,7 @@ const AppNavigator = () => {
       else updateUserStatus('offline');
     });
     return () => sub.remove();
-  }, [user]);
+  }, [updateUserStatus]);
 
   if (initializing)
     return (
@@ -131,7 +134,7 @@ const AppNavigator = () => {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <BottomSheetModalProvider>
-        <NavigationContainer>
+        <NavigationContainer ref={navigationRef}>
           <Stack.Navigator screenOptions={{ headerShown: false }}>
             {user ? (
               <>
@@ -147,6 +150,7 @@ const AppNavigator = () => {
                   component={HelpAndSupportScreen}
                 />
                 <Stack.Screen name="SetupPIN" component={SetupPINScreen} />
+                <Stack.Screen name="FriendProfile" component={FriendProfileScreen} />
               </>
             ) : (
               <>
@@ -160,6 +164,9 @@ const AppNavigator = () => {
             )}
           </Stack.Navigator>
         </NavigationContainer>
+        {user && <GlobalIncomingCallNotifier currentUser={user} />}
+        {user && <InAppPipPlayer />}
+        <CineAlertModal />
       </BottomSheetModalProvider>
     </GestureHandlerRootView>
   );
